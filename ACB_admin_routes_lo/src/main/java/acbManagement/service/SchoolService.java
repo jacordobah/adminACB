@@ -21,6 +21,7 @@ public class SchoolService {
 
     private final SchoolRepository schoolRepository;
 
+    @Transactional(readOnly = true)
     public List<SchoolResponse> findAll(String zone, CurrentActor actor) {
         actor.requireAnyRole("LEADER","MANAGER");
         List<School> schools = (zone == null || zone.isBlank())
@@ -29,6 +30,7 @@ public class SchoolService {
         return schools.stream().map(this::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
     public SchoolResponse findById(Long id, CurrentActor actor) {
         actor.requireAnyRole("LEADER","MANAGER");
         return toResponse(getActiveOrFail(id));

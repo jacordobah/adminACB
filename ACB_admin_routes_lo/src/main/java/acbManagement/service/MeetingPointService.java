@@ -26,6 +26,7 @@ public class MeetingPointService {
     private final RouteRepository routeRepository;
     private final StudentMeetingPointRepository studentMeetingPointRepository;
 
+    @Transactional(readOnly = true)
     public List<MeetingPointResponse> findByRoute(Long routeId, CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         getRouteOrFail(routeId);
@@ -33,6 +34,7 @@ public class MeetingPointService {
                 .stream().map(this::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
     public MeetingPointResponse findById(Long id, CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         return toResponse(getOrFail(id));

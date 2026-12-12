@@ -7,12 +7,12 @@ import acbManagement.model.guide.GuideRegistrationDto;
 import acbManagement.model.user.DTO.UserRegistrationDto;
 import acbManagement.model.user.Role;
 import acbManagement.repository.GuideRepository;
-import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
@@ -31,11 +31,13 @@ public class GuideService {
         return guideRepository.save(guide);
     }
 
+    @Transactional(readOnly = true)
     public Page<GuideDetailResponse> getAllGuidesPaged(Pageable pageable, CurrentActor actor) {
         actor.requireAnyRole("LEADER","MANAGER");
         return guideRepository.findByActiveTrue(pageable).map(this::convertToDetailResponse);
     }
 
+    @Transactional(readOnly = true)
     public GuideDetailResponse getGuideById(Long id, CurrentActor actor) {
         actor.requireAnyRole("LEADER","MANAGER");
         Guide guide = guideRepository.findById(id)

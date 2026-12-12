@@ -1,0 +1,269 @@
+networks:
+  acb-mysql-net:
+    external: true
+
+volumes:
+  acb_mysql_member_0:
+    name: acb_mysql_member_0
+  acb_mysql_member_1:
+    name: acb_mysql_member_1
+  acb_mysql_member_2:
+    name: acb_mysql_member_2
+
+configs:
+  acb-mysql-bootstrap:
+    external: true
+  acb-mysql-router-entrypoint:
+    external: true
+
+secrets:
+  acb-mysql-root-password:
+    external: true
+  acb-mysql-ca-crt:
+    external: true
+  acb-mysql-cert:
+    external: true
+  acb-mysql-key:
+    external: true
+
+x-mysql-server: &mysql-server
+  image: mysql:8.0.36
+  stop_grace_period: 2m
+  networks:
+    acb-mysql-net:
+      aliases:
+        - mysql-cluster
+  secrets:
+    - source: acb-mysql-root-password
+      target: mysql-root-password
+    - source: acb-mysql-ca-crt
+      target: mysql-ca.crt
+    - source: acb-mysql-cert
+      target: mysql.crt
+    - source: acb-mysql-key
+      target: mysql.key
+  environment:
+    MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql-root-password
+    MYSQL_DATABASE: acb_mysql_cluster
+    MYSQL_USER: acb_cluster
+    MYSQL_PASSWORD_FILE: /run/secrets/mysql-root-password
+    TZ: America/Bogota
+  command:
+    - mysqld
+    - --ssl-ca=/run/secrets/mysql-ca.crt
+    - --ssl-cert=/run/secrets/mysql.crt
+    - --ssl-key=/run/secrets/mysql.key
+    - --require_secure_transport=ON
+    - --tls-version=TLSv1.2,TLSv1.3
+    - --gtid-mode=ON
+    - --enforce-gtid-consistency=ON
+    - --binlog-checksum=NONE
+    - --log-bin=mysql-bin
+    - --log-slave-updates=ON
+    - --group-replication-group-name=8bfb9a6d-2a18-4f3d-b4b9-1f97de7f4b31
+    - --group-replication-start-on-bootstrap=OFF
+    - --group-replication-single-primary-mode=ON
+    - --group-replication-enforce-update-everywhere-checks=OFF
+  healthcheck:
+    test:
+      - CMD-SHELL
+      - 'password="$$(cat /run/secrets/mysql-root-password)"; mysqladmin ping -h127.0.0.1 -uroot -p"$$password" --ssl-ca=/run/secrets/mysql-ca.crt --ssl-mode=VERIFY_CA --silent'
+    interval: 10s
+    timeout: 5s
+    retries: 30
+    start_period: 60s
+
+services:
+  mysql-0:
+    <<: *mysql-server
+    hostname: mysql-0
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql-root-password
+      MYSQL_DATABASE: acb_mysql_cluster
+      MYSQL_USER: acb_cluster
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql-root-password
+      TZ: America/Bogota
+    command:
+      - mysqld
+      - --server-id=1
+      - --report-host=mysql-0
+      - --report-port=3306
+      - --ssl-ca=/run/secrets/mysql-ca.crt
+      - --ssl-cert=/run/secrets/mysql.crt
+      - --ssl-key=/run/secrets/mysql.key
+      - --require_secure_transport=ON
+      - --tls-version=TLSv1.2,TLSv1.3
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --binlog-checksum=NONE
+      - --log-bin=mysql-bin
+      - --log-slave-updates=ON
+      - --group-replication-group-name=8bfb9a6d-2a18-4f3d-b4b9-1f97de7f4b31
+      - --group-replication-local-address=mysql-0:33061
+      - --group-replication-group-seeds=mysql-0:33061,mysql-1:33061,mysql-2:33061
+      - --group-replication-start-on-bootstrap=OFF
+      - --group-replication-single-primary-mode=ON
+      - --group-replication-enforce-update-everywhere-checks=OFF
+    volumes:
+      - acb_mysql_member_0:/var/lib/mysql
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+        max_attempts: 0
+      placement:
+        constraints:
+          - node.labels.acb.mysql.member == 0
+          - node.platform.os == linux
+
+  mysql-1:
+    <<: *mysql-server
+    hostname: mysql-1
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql-root-password
+      MYSQL_DATABASE: acb_mysql_cluster
+      MYSQL_USER: acb_cluster
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql-root-password
+      TZ: America/Bogota
+    command:
+      - mysqld
+      - --server-id=2
+      - --report-host=mysql-1
+      - --report-port=3306
+      - --ssl-ca=/run/secrets/mysql-ca.crt
+      - --ssl-cert=/run/secrets/mysql.crt
+      - --ssl-key=/run/secrets/mysql.key
+      - --require_secure_transport=ON
+      - --tls-version=TLSv1.2,TLSv1.3
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --binlog-checksum=NONE
+      - --log-bin=mysql-bin
+      - --log-slave-updates=ON
+      - --group-replication-group-name=8bfb9a6d-2a18-4f3d-b4b9-1f97de7f4b31
+      - --group-replication-local-address=mysql-1:33061
+      - --group-replication-group-seeds=mysql-0:33061,mysql-1:33061,mysql-2:33061
+      - --group-replication-start-on-bootstrap=OFF
+      - --group-replication-single-primary-mode=ON
+      - --group-replication-enforce-update-everywhere-checks=OFF
+    volumes:
+      - acb_mysql_member_1:/var/lib/mysql
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+        max_attempts: 0
+      placement:
+        constraints:
+          - node.labels.acb.mysql.member == 1
+          - node.platform.os == linux
+
+  mysql-2:
+    <<: *mysql-server
+    hostname: mysql-2
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql-root-password
+      MYSQL_DATABASE: acb_mysql_cluster
+      MYSQL_USER: acb_cluster
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql-root-password
+      TZ: America/Bogota
+    command:
+      - mysqld
+      - --server-id=3
+      - --report-host=mysql-2
+      - --report-port=3306
+      - --ssl-ca=/run/secrets/mysql-ca.crt
+      - --ssl-cert=/run/secrets/mysql.crt
+      - --ssl-key=/run/secrets/mysql.key
+      - --require_secure_transport=ON
+      - --tls-version=TLSv1.2,TLSv1.3
+      - --gtid-mode=ON
+      - --enforce-gtid-consistency=ON
+      - --binlog-checksum=NONE
+      - --log-bin=mysql-bin
+      - --log-slave-updates=ON
+      - --group-replication-group-name=8bfb9a6d-2a18-4f3d-b4b9-1f97de7f4b31
+      - --group-replication-local-address=mysql-2:33061
+      - --group-replication-group-seeds=mysql-0:33061,mysql-1:33061,mysql-2:33061
+      - --group-replication-start-on-bootstrap=OFF
+      - --group-replication-single-primary-mode=ON
+      - --group-replication-enforce-update-everywhere-checks=OFF
+    volumes:
+      - acb_mysql_member_2:/var/lib/mysql
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+        max_attempts: 0
+      placement:
+        constraints:
+          - node.labels.acb.mysql.member == 2
+          - node.platform.os == linux
+
+  mysql-cluster-bootstrap:
+    image: ${ACB_MYSQL_BOOTSTRAP_IMAGE:?Set ACB_MYSQL_BOOTSTRAP_IMAGE}
+    entrypoint: ["/bin/bash", "/run/acb-mysql/bootstrap-mysql.sh"]
+    configs:
+      - source: acb-mysql-bootstrap
+        target: /run/acb-mysql/bootstrap-mysql.sh
+        mode: 0444
+    secrets:
+      - source: acb-mysql-root-password
+        target: mysql-root-password
+      - source: acb-mysql-ca-crt
+        target: mysql-ca.crt
+    networks:
+      acb-mysql-net: {}
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 15s
+        max_attempts: 0
+      placement:
+        constraints:
+          - node.platform.os == linux
+
+  acb_mysql_db:
+    image: mysql/mysql-router:8.0.36
+    entrypoint: ["/bin/bash", "/run/acb-mysql/router-entrypoint.sh"]
+    configs:
+      - source: acb-mysql-router-entrypoint
+        target: /run/acb-mysql/router-entrypoint.sh
+        mode: 0555
+    secrets:
+      - source: acb-mysql-root-password
+        target: mysql-root-password
+      - source: acb-mysql-ca-crt
+        target: mysql-ca.crt
+      - source: acb-mysql-cert
+        target: mysql.crt
+      - source: acb-mysql-key
+        target: mysql.key
+    networks:
+      acb-mysql-net:
+        aliases:
+          - acb_mysql_db
+    ports:
+      - target: 3306
+        published: 3306
+        protocol: tcp
+        mode: ingress
+      - target: 3307
+        published: 3307
+        protocol: tcp
+        mode: ingress
+    deploy:
+      replicas: 2
+      endpoint_mode: vip
+      placement:
+        max_replicas_per_node: 1
+        constraints:
+          - node.platform.os == linux
+      restart_policy:
+        condition: on-failure
+        delay: 10s
+        max_attempts: 0

@@ -26,6 +26,7 @@ public class RouteService {
     private final SchoolRepository schoolRepository;
     private final StudentRepository studentRepository;
 
+    @Transactional(readOnly = true)
     public List<RouteResponse> findAll(Long schoolId, String zone, CurrentActor actor) {
         actor.requireAnyRole("LEADER","MANAGER");
         List<Route> routes;
@@ -39,6 +40,7 @@ public class RouteService {
         return routes.stream().map(this::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
     public RouteResponse findById(Long id, CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         return toResponse(getActiveOrFail(id));

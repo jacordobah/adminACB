@@ -1,3 +1,32 @@
+x-admin-operation: &admin-operation
+  image: acb_admin_operation_lo:dev
+  build:
+    context: ./ACB_admin_operation_lo
+    dockerfile: Dockerfile.dev
+  restart: unless-stopped
+  volumes:
+    - ./ACB_admin_operation_lo:/app
+    - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/operations.crt:/run/acb-tls/operations.crt:ro
+    - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/operations.key:/run/acb-tls/operations.key:ro
+    - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
+  environment:
+    - SERVER_PORT=8081
+    - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/operations.crt
+    - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/operations.key
+    - SPRING_DATASOURCE_URL=jdbc:postgresql://acb_postgres_db:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+    - SPRING_DATASOURCE_USERNAME=postgres
+    - SPRING_DATASOURCE_PASSWORD=root_postgres_pass
+    - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
+    - TZ=America/Bogota
+    - JAVA_TOOL_OPTIONS=-Duser.timezone=America/Bogota
+  depends_on:
+    acb_postgres_db:
+      condition: service_healthy
+  networks:
+    default: {}
+    operations-backend:
+      aliases: [operations-backends]
+
 services:
   # --- INFRAESTRUCTURA DE BASES DE DATOS ---
 
@@ -54,37 +83,31 @@ services:
   # --- MICROSERVICIOS (Se comunican internamente por puerto 3306) ---
 
   ACB_admin_operation_lo:
-    image: acb_admin_operation_lo:dev
-    build:
-      context: ./ACB_admin_operation_lo
-      dockerfile: Dockerfile.dev
-    container_name: acb_admin_operation
-    restart: unless-stopped
+    <<: *admin-operation
+    deploy:
+      replicas: 1
+      endpoint_mode: dnsrr
+
+  ACB_admin_operation_lo_replicas:
+    <<: *admin-operation
+    deploy:
+      replicas: ${ACB_ADMIN_OPERATION_REPLICAS:-1}
+      endpoint_mode: dnsrr
+
+  acb_admin_operation_lb:
+    image: haproxy:3.2-alpine
     ports:
       - "8081:8081"
-    volumes:
-      - ./ACB_admin_operation_lo:/app
-      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/operations.crt:/run/acb-tls/operations.crt:ro
-      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/operations.key:/run/acb-tls/operations.key:ro
-      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
-    environment:
-      - SERVER_PORT=8081
-      - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/operations.crt
-      - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/operations.key
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://acb_postgres_db:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=root_postgres_pass
-      - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
-      - TZ=America/Bogota
-      - JAVA_TOOL_OPTIONS=-Duser.timezone=America/Bogota
-
-    depends_on:
-      acb_postgres_db:
-        condition: service_healthy
+    configs:
+      - source: operations_lb_config
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    restart: unless-stopped
     networks:
-      default: {}
+      operations-backend: {}
       acb-net:
         aliases: [acb-operations]
+    volumes:
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
 
   ACB_admin_routes_lo:
     image: acb_admin_routes_lo:dev
@@ -186,7 +209,12 @@ volumes:
   acb_mysql_data:
   acb_postgres_data:
 
+configs:
+  operations_lb_config:
+    file: ./loadbalancer/operations.cfg
+
 networks:
+  operations-backend: {}
   acb-net:
     external: true
     name: acb-net
