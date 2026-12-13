@@ -32,7 +32,12 @@ services:
 
   acb_mysql_db:
     image: mysql:8.0
-    command: ["--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/run/acb-tls/mysql.key", "--require_secure_transport=ON"]
+    entrypoint:
+      - sh
+      - -c
+      - cp /run/acb-tls/mysql.key /tmp/acb-mysql.key && chown mysql:mysql /tmp/acb-mysql.key && chmod 600 /tmp/acb-mysql.key && exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - --
+    command: ["mysqld", "--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/tmp/acb-mysql.key", "--require_secure_transport=ON"]
     container_name: acb_mysql_db
     restart: unless-stopped
     ports:
@@ -58,7 +63,7 @@ services:
     container_name: acb_postgres_db
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "${ACB_POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: root_postgres_pass
@@ -73,7 +78,7 @@ services:
     tmpfs:
       - /tmp
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d acb_operation_db"]
+      test: ["CMD-SHELL", "su-exec postgres pg_isready -U postgres -d acb_operation_db"]
       interval: 5s
       timeout: 5s
       retries: 20

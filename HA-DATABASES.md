@@ -5,6 +5,9 @@ usa una instancia de MySQL y una de PostgreSQL. Para HA, los clústeres se
 despliegan por separado en Docker Swarm y las aplicaciones se conectan mediante
 sus routers en redes overlay attachable.
 
+En desarrollo local, `ACB_POSTGRES_PORT` cambia el puerto publicado de
+PostgreSQL (por defecto `5432`) si ya está ocupado en el host.
+
 ## Topología y límites
 
 - MySQL usa InnoDB Cluster con MySQL Router; PostgreSQL usa Patroni, etcd y
