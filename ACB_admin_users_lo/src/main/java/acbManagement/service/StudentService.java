@@ -57,16 +57,19 @@ public class StudentService {
         studentRepository.save(student);
     }
 
+    @Transactional(readOnly = true)
     public Page<StudentDetailResponse> getAllStudentsPaged(Pageable pageable,CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         return studentRepository.findByActiveTrue(pageable).map(this::convertToDetailResponse);
     }
 
+    @Transactional(readOnly = true)
     public Page<StudentDetailResponse> getStudentsBySchoolPaged(Long schoolId, Pageable pageable, CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         return studentRepository.findBySchoolIdAndActiveTrue(schoolId, pageable).map(this::convertToDetailResponse);
     }
 
+    @Transactional(readOnly = true)
     public StudentDetailResponse getStudentById(Long id, CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         Student student = studentRepository.findById(id)

@@ -6,6 +6,7 @@ import acbManagement.model.user.User;
 import acbManagement.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -15,6 +16,7 @@ public class PersonSearchService {
     private final StudentService studentService;
     private final GuideService guideService;
 
+    @Transactional(readOnly = true)
     public Object searchByDocument(String documentType, String documentNumber, CurrentActor actor) {
         actor.requireAnyRole("LEADER","GUIDE","MANAGER");
         //busca en la tabla base de usuarios y, dependiendo de su rol, extrae la información unificada correspondiente

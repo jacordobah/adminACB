@@ -1,0 +1,130 @@
+version: "3.9"
+
+services:
+  ACB_admin_operation_lo:
+    image: ${ACB_ADMIN_OPERATION_IMAGE:?Set a published ACB_ADMIN_OPERATION_IMAGE}
+    environment:
+      SERVER_PORT: "8081"
+      SERVER_SSL_CERTIFICATE: file:/run/acb-tls/operations.crt
+      SERVER_SSL_CERTIFICATE_PRIVATE_KEY: file:/run/secrets/operations.key
+      SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_WRITE_HOST:-acb_postgres_db}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+      SPRING_DATASOURCE_READ_URL: jdbc:postgresql://${POSTGRES_READ_HOST:-acb_postgres_replica_1}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+      SPRING_DATASOURCE_USERNAME: ${ACB_OPERATIONS_DB_USER:-acb_operations}
+      TZ: America/Bogota
+      JAVA_TOOL_OPTIONS: -Duser.timezone=America/Bogota
+    configs:
+      - source: operations_certificate
+        target: /run/acb-tls/operations.crt
+      - source: acb_ca
+        target: /run/acb-tls/ca.crt
+    secrets:
+      - source: operations_private_key
+        target: operations.key
+      - source: operations_db_password
+        target: spring.datasource.password
+      - source: operations_jwt_secret
+        target: acb.jwt.secret
+    networks:
+      operations-backend:
+        aliases: [operations-backends]
+      acb-net: {}
+      acb-postgres-net: {}
+    deploy:
+      replicas: 1
+      endpoint_mode: dnsrr
+      placement:
+        max_replicas_per_node: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+
+  ACB_admin_operation_lo_replicas:
+    image: ${ACB_ADMIN_OPERATION_IMAGE:?Set a published ACB_ADMIN_OPERATION_IMAGE}
+    environment:
+      SERVER_PORT: "8081"
+      SERVER_SSL_CERTIFICATE: file:/run/acb-tls/operations.crt
+      SERVER_SSL_CERTIFICATE_PRIVATE_KEY: file:/run/secrets/operations.key
+      SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_WRITE_HOST:-acb_postgres_db}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+      SPRING_DATASOURCE_READ_URL: jdbc:postgresql://${POSTGRES_READ_HOST:-acb_postgres_db}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+      SPRING_DATASOURCE_USERNAME: ${ACB_OPERATIONS_DB_USER:-acb_operations}
+      TZ: America/Bogota
+      JAVA_TOOL_OPTIONS: -Duser.timezone=America/Bogota
+    configs:
+      - source: operations_certificate
+        target: /run/acb-tls/operations.crt
+      - source: acb_ca
+        target: /run/acb-tls/ca.crt
+    secrets:
+      - source: operations_private_key
+        target: operations.key
+      - source: operations_db_password
+        target: spring.datasource.password
+      - source: operations_jwt_secret
+        target: acb.jwt.secret
+    networks:
+      operations-backend:
+        aliases: [operations-backends]
+      acb-net: {}
+      acb-postgres-net: {}
+    deploy:
+      replicas: ${ACB_ADMIN_OPERATION_REPLICAS:-1}
+      endpoint_mode: dnsrr
+      placement:
+        max_replicas_per_node: 1
+      restart_policy:
+        condition: on-failure
+        delay: 5s
+
+  acb_admin_operation_lb:
+    image: haproxy:3.2-alpine
+    ports:
+      - target: 8081
+        published: 8081
+        protocol: tcp
+        mode: ingress
+    configs:
+      - source: operations_lb_config
+        target: /usr/local/etc/haproxy/haproxy.cfg
+      - source: acb_ca
+        target: /run/acb-tls/ca.crt
+    networks:
+      operations-backend: {}
+      acb-net:
+        aliases: [acb-operations]
+    deploy:
+      replicas: 1
+      endpoint_mode: vip
+      restart_policy:
+        condition: any
+        delay: 5s
+
+configs:
+  operations_lb_config:
+    file: ../loadbalancer/operations.cfg
+  operations_certificate:
+    file: ${ACB_TLS_DIR:?Set the external ACB_TLS_DIR}/operations.crt
+  acb_ca:
+    file: ${ACB_TLS_DIR:?Set the external ACB_TLS_DIR}/ca.crt
+
+secrets:
+  operations_private_key:
+    file: ${ACB_TLS_DIR:?Set the external ACB_TLS_DIR}/operations.key
+  operations_db_password:
+    external: true
+    name: ${ACB_OPERATIONS_DB_PASSWORD_SECRET:-acb_operations_db_password}
+  operations_jwt_secret:
+    external: true
+    name: ${ACB_OPERATIONS_JWT_SECRET:-acb_operations_jwt_secret}
+
+networks:
+  operations-backend:
+    driver: overlay
+    internal: true
+  acb-net:
+    external: true
+    name: ${ACB_SERVICE_NETWORK:-acb-net}
+  acb-postgres-net:
+    external: true
+    name: ${ACB_POSTGRES_CLIENT_NETWORK:-acb-postgres-net}

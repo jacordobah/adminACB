@@ -32,6 +32,7 @@ public class StudentService {
 
     // ---- Estudiantes de una ruta ----
 
+    @Transactional(readOnly = true)
     public List<StudentResponse> findByRoute(Long routeId, CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         getRouteOrFail(routeId);
@@ -39,6 +40,7 @@ public class StudentService {
                 .stream().map(this::toResponse).toList();
     }
 
+    @Transactional(readOnly = true)
     public StudentResponse findById(Long id, CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         return toResponse(getStudentOrFail(id));
@@ -112,6 +114,7 @@ public class StudentService {
         return getMeetingPoints(studentId, actor);
     }
 
+    @Transactional(readOnly = true)
     public List<StudentMeetingPointResponse> getMeetingPoints(Long studentId,CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         getStudentOrFail(studentId);
@@ -122,6 +125,7 @@ public class StudentService {
 
     // Todos los puntos asignados a los estudiantes de una ruta, en una sola
     // consulta. Evita que el gateway tenga que pedirlos estudiante por estudiante.
+    @Transactional(readOnly = true)
     public List<RouteStudentMeetingPointResponse> getMeetingPointsByRoute(Long routeId, CurrentActor actor) {
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         getRouteOrFail(routeId);
@@ -139,6 +143,7 @@ public class StudentService {
     }
 
     // Llamado a lista: estudiantes activos que se suben en un punto en una jornada
+    @Transactional(readOnly = true)
     public List<StudentAtPointResponse> getRosterAtPoint(Long meetingPointId, String shiftCode, CurrentActor actor){
         actor.requireAnyRole("GUIDE","LEADER","MANAGER");
         if (!meetingPointRepository.existsById(meetingPointId)) {

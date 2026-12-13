@@ -53,17 +53,20 @@ public class UserService {
         return userRepository.save(user);
     }
 
+    @Transactional(readOnly = true)
     public Page<UserResponse> getAllActiveUsersPaged(Pageable pageable) {
 
         return userRepository.findAll(pageable)
                 .map(this::convertToResponse);
     }
 
+    @Transactional(readOnly = true)
     public UserResponse getUserResponseById(Long id) {
         return convertToResponse(findById(id));
     }
 
     // Método de utilidad para buscar la entidad real internamente
+    @Transactional(readOnly = true)
     public User findById(Long id) {
         return userRepository.findById(id)
                 .filter(User::isActive)

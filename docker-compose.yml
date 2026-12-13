@@ -1,21 +1,60 @@
+x-admin-operation: &admin-operation
+  image: acb_admin_operation_lo:dev
+  build:
+    context: ./ACB_admin_operation_lo
+    dockerfile: Dockerfile.dev
+  restart: unless-stopped
+  volumes:
+    - ./ACB_admin_operation_lo:/app
+    - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/operations.crt:/run/acb-tls/operations.crt:ro
+    - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/operations.key:/run/acb-tls/operations.key:ro
+    - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
+  environment:
+    - SERVER_PORT=8081
+    - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/operations.crt
+    - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/operations.key
+    - SPRING_DATASOURCE_URL=jdbc:postgresql://${POSTGRES_WRITE_HOST:-acb_postgres_db}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+    - SPRING_DATASOURCE_READ_URL=jdbc:postgresql://${POSTGRES_READ_HOST:-acb_postgres_replica_1}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+    - SPRING_DATASOURCE_USERNAME=postgres
+    - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-root_postgres_pass}
+    - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
+    - TZ=America/Bogota
+    - JAVA_TOOL_OPTIONS=-Duser.timezone=America/Bogota
+  depends_on:
+    acb_postgres_db:
+      condition: service_healthy
+    acb_postgres_replica_1:
+      condition: service_healthy
+  networks:
+    default: {}
+    operations-backend:
+      aliases: [operations-backends]
+
 services:
   # --- INFRAESTRUCTURA DE BASES DE DATOS ---
 
   acb_mysql_db:
     image: mysql:8.0
-    command: ["--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/run/acb-tls/mysql.key", "--require_secure_transport=ON"]
+    entrypoint:
+      - sh
+      - -c
+      - cp /run/acb-tls/mysql.key /tmp/acb-mysql.key && chown mysql:mysql /tmp/acb-mysql.key && chmod 600 /tmp/acb-mysql.key && exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - --
+    command: ["mysqld", "--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/tmp/acb-mysql.key", "--require_secure_transport=ON", "--server-id=1", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON", "--binlog-expire-logs-seconds=604800"]
     container_name: acb_mysql_db
     restart: unless-stopped
     ports:
       - "3307:3306" # Mapeo externo 3307 para evitar conflicto
     environment:
-      MYSQL_ROOT_PASSWORD: root_mysql_password # Nueva Contraseña
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_mysql_password}
       TZ: America/Bogota
     volumes:
       - acb_mysql_data:/var/lib/mysql
       - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
       - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/mysql.crt:/run/acb-tls/mysql.crt:ro
       - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/mysql.key:/run/acb-tls/mysql.key:ro
+    networks:
+      default: {}
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h acb_mysql_db -uroot -p$$MYSQL_ROOT_PASSWORD --ssl-ca=/run/acb-tls/ca.crt --ssl-mode=VERIFY_IDENTITY --silent"]
       interval: 5s
@@ -23,17 +62,88 @@ services:
       retries: 20
       start_period: 30s
 
+  acb_mysql_replica_1:
+    image: mysql:8.0
+    entrypoint:
+      - sh
+      - -c
+      - cp /run/acb-tls/mysql.key /tmp/acb-mysql.key && chown mysql:mysql /tmp/acb-mysql.key && chmod 600 /tmp/acb-mysql.key && exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - --
+    command: ["mysqld", "--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/tmp/acb-mysql.key", "--require_secure_transport=ON", "--server-id=2", "--relay-log=mysql-relay-bin", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON"]
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_mysql_password}
+      TZ: America/Bogota
+    volumes:
+      - acb_mysql_replica_1_data:/var/lib/mysql
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/mysql.crt:/run/acb-tls/mysql.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/mysql.key:/run/acb-tls/mysql.key:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h acb_mysql_replica_1 -uroot -p$$MYSQL_ROOT_PASSWORD --ssl-ca=/run/acb-tls/ca.crt --ssl-mode=VERIFY_IDENTITY --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  acb_mysql_replica_2:
+    image: mysql:8.0
+    entrypoint:
+      - sh
+      - -c
+      - cp /run/acb-tls/mysql.key /tmp/acb-mysql.key && chown mysql:mysql /tmp/acb-mysql.key && chmod 600 /tmp/acb-mysql.key && exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - --
+    command: ["mysqld", "--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/tmp/acb-mysql.key", "--require_secure_transport=ON", "--server-id=3", "--relay-log=mysql-relay-bin", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON"]
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_mysql_password}
+      TZ: America/Bogota
+    volumes:
+      - acb_mysql_replica_2_data:/var/lib/mysql
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/mysql.crt:/run/acb-tls/mysql.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/mysql.key:/run/acb-tls/mysql.key:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h acb_mysql_replica_2 -uroot -p$$MYSQL_ROOT_PASSWORD --ssl-ca=/run/acb-tls/ca.crt --ssl-mode=VERIFY_IDENTITY --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  acb_mysql_replication_bootstrap:
+    image: mysql:8.0
+    profiles: [replication-bootstrap]
+    entrypoint: ["sh", "/scripts/bootstrap-replication.sh"]
+    restart: "no"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_mysql_password}
+      MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:-change-this-replication-password}
+      BOOTSTRAP_CONFIRM_EMPTY_REPLICAS: ${BOOTSTRAP_CONFIRM_EMPTY_REPLICAS:-NO}
+    volumes:
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
+      - ./swarm/mysql/bootstrap-replication.sh:/scripts/bootstrap-replication.sh:ro
+    depends_on:
+      acb_mysql_db:
+        condition: service_healthy
+      acb_mysql_replica_1:
+        condition: service_healthy
+      acb_mysql_replica_2:
+        condition: service_healthy
+    networks:
+      default: {}
+
   acb_postgres_db:
     image: postgis/postgis:15-3.3-alpine
-    entrypoint: ["sh", "-c", "cp /run/acb-tls/postgres.key /tmp/acb-postgres.key && chown postgres:postgres /tmp/acb-postgres.key && chmod 600 /tmp/acb-postgres.key && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/run/acb-tls/postgres.crt -c ssl_key_file=/tmp/acb-postgres.key -c ssl_ca_file=/run/acb-tls/ca.crt -c hba_file=/run/acb-tls/pg_hba.conf"]
+    entrypoint: ["sh", "-c", "cp /run/acb-tls/postgres.key /tmp/acb-postgres.key && chown postgres:postgres /tmp/acb-postgres.key && chmod 600 /tmp/acb-postgres.key && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/run/acb-tls/postgres.crt -c ssl_key_file=/tmp/acb-postgres.key -c ssl_ca_file=/run/acb-tls/ca.crt -c hba_file=/run/acb-tls/pg_hba.conf -c wal_level=replica -c max_wal_senders=10 -c max_replication_slots=10 -c max_slot_wal_keep_size=4096 -c wal_keep_size=512MB -c hot_standby=on"]
     container_name: acb_postgres_db
     restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "${ACB_POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: root_postgres_pass
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-root_postgres_pass}
       POSTGRES_DB: acb_operation_db
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-change-this-replication-password}
       TZ: America/Bogota
     volumes:
       - acb_postgres_data:/var/lib/postgresql/data
@@ -41,50 +151,98 @@ services:
       - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/postgres.crt:/run/acb-tls/postgres.crt:ro
       - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/postgres.key:/run/acb-tls/postgres.key:ro
       - ./tls/pg_hba.conf:/run/acb-tls/pg_hba.conf:ro
+      - ./swarm/postgres/create-replication-user.sh:/docker-entrypoint-initdb.d/10-create-replication-user.sh:ro
     tmpfs:
       - /tmp
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d acb_operation_db"]
+      test: ["CMD-SHELL", "su-exec postgres pg_isready -U postgres -d acb_operation_db"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 20s
 
-
+  acb_postgres_replica_1:
+    image: postgis/postgis:15-3.3-alpine
+    entrypoint: ["sh", "/scripts/replica-entrypoint.sh"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-root_postgres_pass}
+      POSTGRES_DB: acb_operation_db
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-change-this-replication-password}
+      POSTGRES_UPSTREAM_HOST: ${POSTGRES_UPSTREAM_HOST:-acb_postgres_db}
+      PG_REPLICA_SLOT: acb_replica_1
+      PGDATA: /var/lib/postgresql/data
+    ports:
+      - "${ACB_POSTGRES_REPLICA_1_PORT:-5433}:5432"
+    volumes:
+      - acb_postgres_replica_1_data:/var/lib/postgresql/data
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/postgres.crt:/run/acb-tls/postgres.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/postgres.key:/run/acb-tls/postgres.key:ro
+      - ./tls/pg_hba.conf:/run/acb-tls/pg_hba.conf:ro
+      - ./swarm/postgres/replica-entrypoint.sh:/scripts/replica-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "su-exec postgres pg_isready -U postgres -d acb_operation_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+  acb_postgres_replica_2:
+    image: postgis/postgis:15-3.3-alpine
+    entrypoint: ["sh", "/scripts/replica-entrypoint.sh"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-root_postgres_pass}
+      POSTGRES_DB: acb_operation_db
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-change-this-replication-password}
+      POSTGRES_UPSTREAM_HOST: ${POSTGRES_UPSTREAM_HOST:-acb_postgres_db}
+      PG_REPLICA_SLOT: acb_replica_2
+      PGDATA: /var/lib/postgresql/data
+    ports:
+      - "${ACB_POSTGRES_REPLICA_2_PORT:-5434}:5432"
+    volumes:
+      - acb_postgres_replica_2_data:/var/lib/postgresql/data
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/postgres.crt:/run/acb-tls/postgres.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/postgres.key:/run/acb-tls/postgres.key:ro
+      - ./tls/pg_hba.conf:/run/acb-tls/pg_hba.conf:ro
+      - ./swarm/postgres/replica-entrypoint.sh:/scripts/replica-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "su-exec postgres pg_isready -U postgres -d acb_operation_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
   # --- MICROSERVICIOS (Se comunican internamente por puerto 3306) ---
 
   ACB_admin_operation_lo:
-    image: acb_admin_operation_lo:dev
-    build:
-      context: ./ACB_admin_operation_lo
-      dockerfile: Dockerfile.dev
-    container_name: acb_admin_operation
-    restart: unless-stopped
+    <<: *admin-operation
+    deploy:
+      replicas: 1
+      endpoint_mode: dnsrr
+
+  ACB_admin_operation_lo_replicas:
+    <<: *admin-operation
+    deploy:
+      replicas: ${ACB_ADMIN_OPERATION_REPLICAS:-1}
+      endpoint_mode: dnsrr
+
+  acb_admin_operation_lb:
+    image: haproxy:3.2-alpine
     ports:
       - "8081:8081"
-    volumes:
-      - ./ACB_admin_operation_lo:/app
-      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/operations.crt:/run/acb-tls/operations.crt:ro
-      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/operations.key:/run/acb-tls/operations.key:ro
-      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
-    environment:
-      - SERVER_PORT=8081
-      - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/operations.crt
-      - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/operations.key
-      - SPRING_DATASOURCE_URL=jdbc:postgresql://acb_postgres_db:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
-      - SPRING_DATASOURCE_USERNAME=postgres
-      - SPRING_DATASOURCE_PASSWORD=root_postgres_pass
-      - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
-      - TZ=America/Bogota
-      - JAVA_TOOL_OPTIONS=-Duser.timezone=America/Bogota
-
-    depends_on:
-      acb_postgres_db:
-        condition: service_healthy
+    configs:
+      - source: operations_lb_config
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    restart: unless-stopped
     networks:
-      default: {}
+      operations-backend: {}
       acb-net:
         aliases: [acb-operations]
+    volumes:
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
 
   ACB_admin_routes_lo:
     image: acb_admin_routes_lo:dev
@@ -104,14 +262,17 @@ services:
       - SERVER_PORT=8082
       - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/routes.crt
       - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/routes.key
-      - SPRING_DATASOURCE_URL=jdbc:mysql://acb_mysql_db:3306/acb_routes_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
+      - SPRING_DATASOURCE_URL=jdbc:mysql://${MYSQL_WRITE_HOST:-acb_mysql_db}:3306/acb_routes_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
+      - SPRING_DATASOURCE_READ_URL=jdbc:mysql://${MYSQL_READ_HOST:-acb_mysql_replica_1}:3306/acb_routes_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
       - SPRING_DATASOURCE_USERNAME=root
-      - SPRING_DATASOURCE_PASSWORD=root_mysql_password
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root_mysql_password}
       - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
       - TZ=America/Bogota
       - JAVA_TOOL_OPTIONS=-Duser.timezone=America/Bogota
     depends_on:
       acb_mysql_db:
+        condition: service_healthy
+      acb_mysql_replica_1:
         condition: service_healthy
     networks:
       default: {}
@@ -136,14 +297,17 @@ services:
       - SERVER_PORT=8083
       - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/users.crt
       - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/users.key
-      - SPRING_DATASOURCE_URL=jdbc:mysql://acb_mysql_db:3306/acb_users_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
+      - SPRING_DATASOURCE_URL=jdbc:mysql://${MYSQL_WRITE_HOST:-acb_mysql_db}:3306/acb_users_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
+      - SPRING_DATASOURCE_READ_URL=jdbc:mysql://${MYSQL_READ_HOST:-acb_mysql_replica_1}:3306/acb_users_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
       - SPRING_DATASOURCE_USERNAME=root
-      - SPRING_DATASOURCE_PASSWORD=root_mysql_password
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root_mysql_password}
       - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
       - TZ=America/Bogota
       - JAVA_TOOL_OPTIONS=-Duser.timezone=America/Bogota
     depends_on:
       acb_mysql_db:
+        condition: service_healthy
+      acb_mysql_replica_1:
         condition: service_healthy
     networks:
       default: {}
@@ -168,9 +332,10 @@ services:
       - SERVER_PORT=8084
       - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/auth.crt
       - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/auth.key
-      - SPRING_DATASOURCE_URL=jdbc:mysql://acb_mysql_db:3306/acb_auth_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
+      - SPRING_DATASOURCE_URL=jdbc:mysql://${MYSQL_WRITE_HOST:-acb_mysql_db}:3306/acb_auth_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
+      - SPRING_DATASOURCE_READ_URL=jdbc:mysql://${MYSQL_READ_HOST:-acb_mysql_replica_1}:3306/acb_auth_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
       - SPRING_DATASOURCE_USERNAME=root
-      - SPRING_DATASOURCE_PASSWORD=root_mysql_password
+      - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root_mysql_password}
       - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
       - TZ=America/Bogota
       - JAVA_TOOL_OPTIONS=-Duser.timezone=America/Bogota
@@ -184,9 +349,18 @@ services:
 
 volumes:
   acb_mysql_data:
+  acb_mysql_replica_1_data:
+  acb_mysql_replica_2_data:
   acb_postgres_data:
+  acb_postgres_replica_1_data:
+  acb_postgres_replica_2_data:
+
+configs:
+  operations_lb_config:
+    file: ./loadbalancer/operations.cfg
 
 networks:
+  operations-backend: {}
   acb-net:
     external: true
     name: acb-net
