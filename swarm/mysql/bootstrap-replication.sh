@@ -15,6 +15,10 @@ case "$MYSQL_REPLICATION_PASSWORD" in
         exit 1
         ;;
 esac
+if [ "${#MYSQL_REPLICATION_PASSWORD}" -gt 32 ]; then
+    echo "MYSQL_REPLICATION_PASSWORD must be at most 32 characters" >&2
+    exit 1
+fi
 
 mysql_cmd() {
     host=$1
@@ -38,13 +42,27 @@ mysql_cmd acb_mysql_db -e \
 for host in acb_mysql_replica_1 acb_mysql_replica_2; do
     status=$(mysql_cmd "$host" -Nse "SHOW REPLICA STATUS" 2>/dev/null || true)
     if [ -n "$status" ]; then
-        echo "$host already has replication configured; refusing to reseed it" >&2
-        exit 1
+        echo "$host already has replication configured; skipping seed"
+        continue
     fi
+    database_count=$(mysql_cmd "$host" -Nse \
+        "SELECT COUNT(*) FROM information_schema.schemata
+         WHERE schema_name NOT IN ('information_schema','mysql','performance_schema','sys')")
+    case "$database_count" in
+        ""|*[!0-9]*)
+            echo "Could not verify that $host has no application databases" >&2
+            exit 1
+            ;;
+        0) ;;
+        *)
+            echo "$host contains application databases without replication; refusing to reseed" >&2
+            exit 1
+            ;;
+    esac
     mysql_cmd "$host" -e "SET GLOBAL super_read_only=OFF; SET GLOBAL read_only=OFF"
     dump=/tmp/acb-mysql-replica.sql
     trap 'rm -f "$dump"' EXIT HUP INT TERM
-    mysqldump --connect-timeout=5 --ssl-mode=VERIFY_IDENTITY \
+    mysqldump --ssl-mode=VERIFY_IDENTITY \
         --ssl-ca=/run/acb-tls/ca.crt -h acb_mysql_db -uroot \
         --password="$MYSQL_ROOT_PASSWORD" --all-databases \
         --single-transaction --set-gtid-purged=ON --routines --events --triggers \

@@ -37,7 +37,7 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
         pg_basebackup \
         --host="$POSTGRES_UPSTREAM_HOST" \
         --username=acb_replicator \
-        --dbname=replication \
+        --dbname=dbname=replication \
         --pgdata="$PGDATA" \
         --wal-method=stream \
         --write-recovery-conf \

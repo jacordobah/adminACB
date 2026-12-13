@@ -69,7 +69,7 @@ services:
       - -c
       - cp /run/acb-tls/mysql.key /tmp/acb-mysql.key && chown mysql:mysql /tmp/acb-mysql.key && chmod 600 /tmp/acb-mysql.key && exec /usr/local/bin/docker-entrypoint.sh "$$@"
       - --
-    command: ["mysqld", "--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/tmp/acb-mysql.key", "--require_secure_transport=ON", "--server-id=2", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON"]
+    command: ["mysqld", "--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/tmp/acb-mysql.key", "--require_secure_transport=ON", "--server-id=2", "--relay-log=mysql-relay-bin", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON"]
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_mysql_password}
@@ -93,7 +93,7 @@ services:
       - -c
       - cp /run/acb-tls/mysql.key /tmp/acb-mysql.key && chown mysql:mysql /tmp/acb-mysql.key && chmod 600 /tmp/acb-mysql.key && exec /usr/local/bin/docker-entrypoint.sh "$$@"
       - --
-    command: ["mysqld", "--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/tmp/acb-mysql.key", "--require_secure_transport=ON", "--server-id=3", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON"]
+    command: ["mysqld", "--ssl-ca=/run/acb-tls/ca.crt", "--ssl-cert=/run/acb-tls/mysql.crt", "--ssl-key=/tmp/acb-mysql.key", "--require_secure_transport=ON", "--server-id=3", "--relay-log=mysql-relay-bin", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--log-replica-updates=ON"]
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_mysql_password}
