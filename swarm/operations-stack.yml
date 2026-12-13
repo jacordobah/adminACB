@@ -8,7 +8,8 @@ services:
       SERVER_SSL_CERTIFICATE: file:/run/acb-tls/operations.crt
       SERVER_SSL_CERTIFICATE_PRIVATE_KEY: file:/run/secrets/operations.key
       SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
-      SPRING_DATASOURCE_URL: jdbc:postgresql://acb_postgres_db:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_WRITE_HOST:-acb_postgres_db}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+      SPRING_DATASOURCE_READ_URL: jdbc:postgresql://${POSTGRES_READ_HOST:-acb_postgres_replica_1}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
       SPRING_DATASOURCE_USERNAME: ${ACB_OPERATIONS_DB_USER:-acb_operations}
       TZ: America/Bogota
       JAVA_TOOL_OPTIONS: -Duser.timezone=America/Bogota
@@ -45,7 +46,8 @@ services:
       SERVER_SSL_CERTIFICATE: file:/run/acb-tls/operations.crt
       SERVER_SSL_CERTIFICATE_PRIVATE_KEY: file:/run/secrets/operations.key
       SPRING_CONFIG_IMPORT: optional:configtree:/run/secrets/
-      SPRING_DATASOURCE_URL: jdbc:postgresql://acb_postgres_db:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+      SPRING_DATASOURCE_URL: jdbc:postgresql://${POSTGRES_WRITE_HOST:-acb_postgres_db}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+      SPRING_DATASOURCE_READ_URL: jdbc:postgresql://${POSTGRES_READ_HOST:-acb_postgres_db}:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
       SPRING_DATASOURCE_USERNAME: ${ACB_OPERATIONS_DB_USER:-acb_operations}
       TZ: America/Bogota
       JAVA_TOOL_OPTIONS: -Duser.timezone=America/Bogota

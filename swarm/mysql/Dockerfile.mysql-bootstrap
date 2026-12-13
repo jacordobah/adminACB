@@ -1,4 +1,0 @@
-FROM mysql/mysql-shell:8.0.36
-
-# mysqlsh and bash are provided by this pinned image. The deployment mounts
-# bootstrap-mysql.sh from a Swarm config at runtime.

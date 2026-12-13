@@ -10,8 +10,11 @@ no responde correctamente.
 
 - Imagen de Operaciones construida desde `ACB_admin_operation_lo/Dockerfile` y
   publicada en un registry accesible por todos los nodos.
-- Redes overlay externas `acb-net` y `acb-postgres-net`; la segunda debe ser la
-  red de clientes definida por el stack de PostgreSQL.
+- Redes overlay externas `acb-net` y `acb-postgres-net`. La segunda debe
+  proporcionar acceso a la topologia PostgreSQL administrada fuera de este
+  stack. Define `POSTGRES_WRITE_HOST` para el primario y `POSTGRES_READ_HOST`
+  para la replica fija; este stack no despliega los nodos de base de datos.
+  Consulta [la guia de replicacion](../../DATABASE_REPLICATION.md).
 - `ACB_TLS_DIR` externo con `operations.crt`, `operations.key` y `ca.crt`.
 - Secretos Swarm `acb_operations_db_password` y `acb_operations_jwt_secret`.
   La contraseña debe corresponder al usuario configurado en la base de datos;
@@ -48,7 +51,8 @@ docker stack deploy -c .\swarm\operations-stack.yml acb-operations
 ```
 
 `ACB_ADMIN_OPERATION_REPLICAS` controla el número de tareas adicionales de
-Operaciones; el servicio base conserva una tarea. Cada servicio de aplicación
+Operaciones; el servicio base conserva una tarea. Todas las tareas usan la
+misma instancia PostgreSQL externa y no replican sus datos. Cada servicio de aplicación
 usa `endpoint_mode: dnsrr`; HAProxy tiene una sola tarea y publica 8081 por
 `mode: ingress`. El proxy es un punto único de
 fallo: si su tarea no está disponible, el servicio pierde entrada hasta que
