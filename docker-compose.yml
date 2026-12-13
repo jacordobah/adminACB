@@ -110,15 +110,15 @@ services:
       retries: 20
       start_period: 30s
 
+  # Inicializa las replicas MySQL antes de arrancar los microservicios que leen de ellas.
+  # Si la replicacion ya esta configurada, solo la verifica y la deja activa.
   acb_mysql_replication_bootstrap:
     image: mysql:8.0
-    profiles: [replication-bootstrap]
     entrypoint: ["sh", "/scripts/bootstrap-replication.sh"]
     restart: "no"
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_mysql_password}
       MYSQL_REPLICATION_PASSWORD: ${MYSQL_REPLICATION_PASSWORD:-change-this-replication-password}
-      BOOTSTRAP_CONFIRM_EMPTY_REPLICAS: ${BOOTSTRAP_CONFIRM_EMPTY_REPLICAS:-NO}
     volumes:
       - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
       - ./swarm/mysql/bootstrap-replication.sh:/scripts/bootstrap-replication.sh:ro
@@ -263,7 +263,7 @@ services:
       - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/routes.crt
       - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/routes.key
       - SPRING_DATASOURCE_URL=jdbc:mysql://${MYSQL_WRITE_HOST:-acb_mysql_db}:3306/acb_routes_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
-      - SPRING_DATASOURCE_READ_URL=jdbc:mysql://${MYSQL_READ_HOST:-acb_mysql_replica_1}:3306/acb_routes_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
+      - SPRING_DATASOURCE_READ_URL=jdbc:mysql://${MYSQL_READ_HOST:-acb_mysql_replica_1}:3306/acb_routes_db?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
       - SPRING_DATASOURCE_USERNAME=root
       - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root_mysql_password}
       - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
@@ -274,6 +274,8 @@ services:
         condition: service_healthy
       acb_mysql_replica_1:
         condition: service_healthy
+      acb_mysql_replication_bootstrap:
+        condition: service_completed_successfully
     networks:
       default: {}
       acb-net:
@@ -298,7 +300,7 @@ services:
       - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/users.crt
       - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/users.key
       - SPRING_DATASOURCE_URL=jdbc:mysql://${MYSQL_WRITE_HOST:-acb_mysql_db}:3306/acb_users_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
-      - SPRING_DATASOURCE_READ_URL=jdbc:mysql://${MYSQL_READ_HOST:-acb_mysql_replica_1}:3306/acb_users_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
+      - SPRING_DATASOURCE_READ_URL=jdbc:mysql://${MYSQL_READ_HOST:-acb_mysql_replica_1}:3306/acb_users_db?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
       - SPRING_DATASOURCE_USERNAME=root
       - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root_mysql_password}
       - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
@@ -309,6 +311,8 @@ services:
         condition: service_healthy
       acb_mysql_replica_1:
         condition: service_healthy
+      acb_mysql_replication_bootstrap:
+        condition: service_completed_successfully
     networks:
       default: {}
       acb-net:
@@ -333,7 +337,7 @@ services:
       - SERVER_SSL_CERTIFICATE=file:/run/acb-tls/auth.crt
       - SERVER_SSL_CERTIFICATE_PRIVATE_KEY=file:/run/acb-tls/auth.key
       - SPRING_DATASOURCE_URL=jdbc:mysql://${MYSQL_WRITE_HOST:-acb_mysql_db}:3306/acb_auth_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
-      - SPRING_DATASOURCE_READ_URL=jdbc:mysql://${MYSQL_READ_HOST:-acb_mysql_replica_1}:3306/acb_auth_db?createDatabaseIfNotExist=true&sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
+      - SPRING_DATASOURCE_READ_URL=jdbc:mysql://${MYSQL_READ_HOST:-acb_mysql_replica_1}:3306/acb_auth_db?sslMode=VERIFY_IDENTITY&trustCertificateKeyStoreType=PKCS12&trustCertificateKeyStoreUrl=file:/run/acb-tls/truststore.p12&trustCertificateKeyStorePassword=${ACB_TLS_TRUSTSTORE_PASSWORD_URL:?Set URL-encoded external truststore password}
       - SPRING_DATASOURCE_USERNAME=root
       - SPRING_DATASOURCE_PASSWORD=${MYSQL_ROOT_PASSWORD:-root_mysql_password}
       - ACB_JWT_SECRET=acb-dev-secret-change-me-0123456789abcdef
@@ -342,6 +346,10 @@ services:
     depends_on:
       acb_mysql_db:
         condition: service_healthy
+      acb_mysql_replica_1:
+        condition: service_healthy
+      acb_mysql_replication_bootstrap:
+        condition: service_completed_successfully
     networks:
       default: {}
       acb-net:
