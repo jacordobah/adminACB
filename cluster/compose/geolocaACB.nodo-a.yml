@@ -1,0 +1,45 @@
+# Nodo A (geolocaACB):
+#  - GPS y su HAProxy corren en Kubernetes (cluster/k8s/gps.yaml); aqui no se levantan.
+#  - Paths sigue aqui, pero las copias del Gateway del nodo B tambien lo llaman: se publica
+#    en la red y segmentacion-red.sh deja entrar solo al nodo B.
+#  - Redis GPS (principal y replica 1) agrega un puerto con TLS para las copias de GPS del
+#    cluster (patron Secure Channel). El 6379 sin TLS sigue solo dentro de Docker.
+#    Requiere redis-gps.crt/.key en ACB_TLS_DIR (cluster/certificado-redis-gps.sh).
+x-redis-tls: &redis-tls
+  PATH: /opt/acb-redis-tls:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+services:
+  acb_gps_lo:
+    profiles: ["k8s"]
+  acb_gps_lo_replicas:
+    profiles: ["k8s"]
+  acb_gps_lb:
+    profiles: ["k8s"]
+
+  acb_path_lo:
+    ports: !override
+      - "8000:8000"
+
+  acb_gps_redis:
+    environment:
+      <<: *redis-tls
+      ACB_REDIS_TLS_PORT: "6380"
+    ports:
+      - "6390:6380"
+    volumes:
+      - ../adminACB/cluster/compose/redis-tls:/opt/acb-redis-tls:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/redis-gps.crt:/run/acb-tls/redis-gps.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/redis-gps.key:/run/acb-tls/redis-gps.key:ro
+
+  acb_gps_redis_replica_1:
+    environment:
+      <<: *redis-tls
+      ACB_REDIS_TLS_PORT: "6380"
+    ports:
+      - "6391:6380"
+    volumes:
+      - ../adminACB/cluster/compose/redis-tls:/opt/acb-redis-tls:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/ca.crt:/run/acb-tls/ca.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/redis-gps.crt:/run/acb-tls/redis-gps.crt:ro
+      - ${ACB_TLS_DIR:?Set external ACB_TLS_DIR}/redis-gps.key:/run/acb-tls/redis-gps.key:ro

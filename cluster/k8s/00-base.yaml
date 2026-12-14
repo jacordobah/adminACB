@@ -1,0 +1,5 @@
+# Espacio de nombres del cluster ACB (P4).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: acb

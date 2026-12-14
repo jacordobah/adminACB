@@ -1,0 +1,11 @@
+# Nodo B (adminACB): corre las replicas tibias, que copian a las principales del nodo A.
+# Requiere ACB_NODO_A_IP en adminACB/.env.
+services:
+  acb_mysql_replica_2:
+    ports:
+      - "3306:3306"
+    extra_hosts:
+      - "acb_mysql_db:${ACB_NODO_A_IP:?Set ACB_NODO_A_IP}"
+  acb_postgres_replica_2:
+    extra_hosts:
+      - "acb_postgres_db:${ACB_NODO_A_IP:?Set ACB_NODO_A_IP}"

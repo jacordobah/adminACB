@@ -1,0 +1,226 @@
+# GPS en el cluster: 2 copias (una por maquina) y 2 HAProxy (uno por maquina).
+#
+# Patrones:
+#   Cluster           -> Deployments con 2 copias repartidas entre los nodos.
+#   Service Discovery -> Service "gps-backends" (headless).
+#   Load Balancer     -> HAProxy (configuracion del equipo).
+#   Secure Channel    -> las copias se conectan a Redis GPS (nodo A) por TLS, puertos 6390/6391
+#                        (ver compose/redis-tls y certificado-redis-gps.sh).
+#
+# El resto de variables de GPS salen del docker-compose de geolocaACB, ya calculadas
+# (Secret acb-gps-env, lo crea desplegar-k8s.sh). __NODO_A_IP__ lo reemplaza el script.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acb-gps
+  namespace: acb
+  labels:
+    app: acb-gps
+spec:
+  replicas: 2
+  # Una copia por maquina: al actualizar, primero se quita una copia vieja y luego
+  # se crea la nueva (con 2 maquinas no hay donde poner una tercera).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: acb-gps
+  template:
+    metadata:
+      labels:
+        app: acb-gps
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: acb-gps
+              topologyKey: kubernetes.io/hostname
+      hostAliases:
+        - ip: "__NODO_A_IP__"
+          hostnames:
+            - acb-gps-redis
+            - acb-gps-redis-replica-1
+            - geoloca-api
+      containers:
+        - name: gps
+          image: arquisuaveacb/acb-gps:p4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: acb-gps-env
+          env:
+            - name: GPS_HTTP_PORT
+              value: "8080"
+            - name: GPS_TLS_CERT_FILE
+              value: /run/acb-tls/gps.crt
+            - name: GPS_TLS_KEY_FILE
+              value: /run/acb-tls/gps.key
+            - name: SSL_CERT_FILE
+              value: /run/acb-tls/ca.crt
+            - name: GPS_REDIS_TLS_CA_FILE
+              value: /run/acb-tls/ca.crt
+            - name: GPS_REDIS_ADDR
+              value: acb-gps-redis:6390
+            - name: GPS_REDIS_READ_ADDR
+              value: acb-gps-redis-replica-1:6391
+            # "api-gateway" es el Service del Gateway dentro del cluster.
+            - name: GPS_GATEWAY_BASE_URL
+              value: https://api-gateway:5062
+          volumeMounts:
+            - name: tls
+              mountPath: /run/acb-tls
+              readOnly: true
+            - name: policies
+              mountPath: /etc/acb-gps
+              readOnly: true
+          startupProbe:
+            exec:
+              command: ["/acb-gps", "healthcheck"]
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            exec:
+              command: ["/acb-gps", "healthcheck"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      volumes:
+        - name: tls
+          secret:
+            secretName: acb-tls
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: gps.crt
+                path: gps.crt
+              - key: gps.key
+                path: gps.key
+        - name: policies
+          configMap:
+            name: acb-gps-policies
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gps-backends
+  namespace: acb
+spec:
+  clusterIP: None
+  selector:
+    app: acb-gps
+  ports:
+    - name: https
+      port: 8080
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acb-gps-lb
+  namespace: acb
+  labels:
+    app: acb-gps-lb
+spec:
+  replicas: 2
+  # Una copia por maquina: al actualizar, primero se quita una copia vieja y luego
+  # se crea la nueva (con 2 maquinas no hay donde poner una tercera).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: acb-gps-lb
+  template:
+    metadata:
+      labels:
+        app: acb-gps-lb
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: acb-gps-lb
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: haproxy
+          image: haproxy:3.2-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /usr/local/etc/haproxy/haproxy.cfg
+              subPath: haproxy.cfg
+              readOnly: true
+            - name: tls
+              mountPath: /run/acb-tls
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: config
+          configMap:
+            name: acb-gps-lb
+            items:
+              - key: gps-lb.cfg
+                path: haproxy.cfg
+        - name: tls
+          secret:
+            secretName: acb-tls
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+# Nombre fijo "geoloca-gps" (el del certificado) que usa el Gateway; solo dentro del cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: geoloca-gps
+  namespace: acb
+spec:
+  # Cada copia del Gateway usa el HAProxy de su misma maquina; ese HAProxy reparte
+  # entre las copias de las dos maquinas y deja de usar las que no responden.
+  internalTrafficPolicy: Local
+  selector:
+    app: acb-gps-lb
+  ports:
+    - name: https
+      port: 8080
+      targetPort: 8080

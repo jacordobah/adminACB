@@ -1,0 +1,26 @@
+# Nodo A (adminACB): principal y replica 1 de MySQL y Postgres aqui; las replicas tibias
+# (replica 2) corren en el nodo B. Operation corre en Kubernetes (cluster/k8s/operation.yaml).
+# Requiere ACB_NODO_B_IP en adminACB/.env.
+services:
+  acb_mysql_db:
+    ports:
+      - "3306:3306"
+  acb_mysql_replica_2:
+    profiles: ["nodo-b"]
+  acb_mysql_replication_bootstrap:
+    extra_hosts:
+      - "acb_mysql_replica_2:${ACB_NODO_B_IP:?Set ACB_NODO_B_IP}"
+    depends_on: !override
+      acb_mysql_db:
+        condition: service_healthy
+      acb_mysql_replica_1:
+        condition: service_healthy
+  acb_postgres_replica_2:
+    profiles: ["nodo-b"]
+  # Operation corre en Kubernetes; aqui no se levanta.
+  ACB_admin_operation_lo:
+    profiles: ["k8s"]
+  ACB_admin_operation_lo_replicas:
+    profiles: ["k8s"]
+  acb_admin_operation_lb:
+    profiles: ["k8s"]

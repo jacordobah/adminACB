@@ -1,0 +1,232 @@
+# Gateway en el cluster: 2 copias (una por maquina) y 2 HAProxy (uno por maquina).
+#
+# Patrones:
+#   Cluster           -> Deployments con 2 copias repartidas entre los nodos.
+#   Service Discovery -> Service "gateway-backends" (headless): el DNS de Kubernetes
+#                        le entrega a HAProxy la lista de copias listas.
+#   Load Balancer     -> HAProxy (configuracion del equipo) reparte por turnos y revisa salud.
+#   Reverse Proxy     -> se mantiene: el Gateway no queda expuesto a la red. Solo lo llaman
+#                        los nginx, el BFF y GPS del nodo A, a traves del puente
+#                        compose/gateway-puente.cfg (ver segmentacion-red.sh).
+#
+# __NODO_A_IP__ lo reemplaza desplegar-k8s.sh por la IP del nodo A, donde siguen
+# Auth, Users, Routes y Paths (docker-compose). GPS y Operation estan en el cluster. Los nombres coinciden con los
+# certificados, asi que TLS sigue verificando el nombre.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acb-gateway
+  namespace: acb
+  labels:
+    app: acb-gateway
+spec:
+  replicas: 2
+  # Una copia por maquina: al actualizar, primero se quita una copia vieja y luego
+  # se crea la nueva (con 2 maquinas no hay donde poner una tercera).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: acb-gateway
+  template:
+    metadata:
+      labels:
+        app: acb-gateway
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: acb-gateway
+              topologyKey: kubernetes.io/hostname
+      hostAliases:
+        - ip: "__NODO_A_IP__"
+          hostnames:
+            - acb-auth
+            - acb-users
+            - acb-routes
+            - geoloca-api
+      containers:
+        - name: gateway
+          image: arquisuaveacb/acb-api-gateway:p4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 5062
+          envFrom:
+            # Valores de gatewayACB/.env (token interno de GPS, JWT, limites, etc.).
+            - secretRef:
+                name: acb-gateway-env
+          env:
+            - name: NODE_ENV
+              value: development
+            - name: PORT
+              value: "5062"
+            - name: PATHS_SERVICE_URL
+              value: https://geoloca-api:8000
+            - name: GPS_SERVICE_URL
+              value: https://geoloca-gps:8080
+            - name: AUTH_SERVICE_URL
+              value: https://acb-auth:8084
+            - name: USERS_SERVICE_URL
+              value: https://acb-users:8083
+            - name: ROUTES_SERVICE_URL
+              value: https://acb-routes:8082
+            - name: OPERATIONS_SERVICE_URL
+              value: https://acb-operations:8081
+            - name: ACB_TLS_CERT_FILE
+              value: /run/acb-tls/gateway.crt
+            - name: ACB_TLS_KEY_FILE
+              value: /run/acb-tls/gateway.key
+            - name: NODE_EXTRA_CA_CERTS
+              value: /run/acb-tls/ca.crt
+          volumeMounts:
+            - name: tls
+              mountPath: /run/acb-tls
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 5062
+              scheme: HTTPS
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 5062
+              scheme: HTTPS
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 5062
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+      volumes:
+        - name: tls
+          secret:
+            secretName: acb-tls
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: gateway.crt
+                path: gateway.crt
+              - key: gateway.key
+                path: gateway.key
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-backends
+  namespace: acb
+spec:
+  clusterIP: None
+  selector:
+    app: acb-gateway
+  ports:
+    - name: https
+      port: 5062
+      targetPort: 5062
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acb-gateway-lb
+  namespace: acb
+  labels:
+    app: acb-gateway-lb
+spec:
+  replicas: 2
+  # Una copia por maquina: al actualizar, primero se quita una copia vieja y luego
+  # se crea la nueva (con 2 maquinas no hay donde poner una tercera).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: acb-gateway-lb
+  template:
+    metadata:
+      labels:
+        app: acb-gateway-lb
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: acb-gateway-lb
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: haproxy
+          image: haproxy:3.2-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 5062
+          volumeMounts:
+            - name: config
+              mountPath: /usr/local/etc/haproxy/haproxy.cfg
+              subPath: haproxy.cfg
+              readOnly: true
+            - name: tls
+              mountPath: /run/acb-tls
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: 5062
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 5062
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: config
+          configMap:
+            name: acb-gateway-lb
+            items:
+              - key: gateway-lb.cfg
+                path: haproxy.cfg
+        - name: tls
+          secret:
+            secretName: acb-tls
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+# Nombre fijo "api-gateway" que lleva a un HAProxy vivo (en A o en B).
+# Puerto 30562 en cada maquina; segmentacion-red.sh lo cierra hacia la red, asi que
+# solo lo alcanza el puente de docker-compose del nodo A (compose/gateway-puente.cfg).
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  namespace: acb
+spec:
+  type: NodePort
+  selector:
+    app: acb-gateway-lb
+  ports:
+    - name: https
+      port: 5062
+      targetPort: 5062
+      nodePort: 30562

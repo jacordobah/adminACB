@@ -1,0 +1,17 @@
+# Nodo A (gatewayACB): las copias del Gateway corren en Kubernetes (cluster/k8s/gateway.yaml).
+# El contenedor "api-gateway" (HAProxy) se queda como puente: los nginx, el BFF y GPS lo
+# siguen llamando igual (api-gateway:5062 en la red acb-net) y el lo pasa al Service
+# "api-gateway" de Kubernetes (puerto 30562), que lleva a uno de los dos HAProxy del cluster.
+services:
+  api-gateway-app:
+    profiles: ["k8s"]
+  api-gateway-replicas:
+    profiles: ["k8s"]
+  api-gateway:
+    configs: !override
+      - source: api_gateway_puente_k8s
+        target: /usr/local/etc/haproxy/haproxy.cfg
+
+configs:
+  api_gateway_puente_k8s:
+    file: ../adminACB/cluster/compose/gateway-puente.cfg

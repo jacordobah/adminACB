@@ -1,0 +1,12 @@
+#!/bin/sh
+# Patron Secure Channel para Redis GPS (cluster P4).
+# El arranque del equipo (acb_gps_lo/redis/replica-entrypoint.sh) termina en
+# "exec redis-server ...". Este archivo va primero en el PATH: deja todo igual y solo
+# agrega un puerto con TLS, que es el que usan las copias de GPS que corren en Kubernetes.
+# El puerto 6379 sin TLS sigue existiendo solo dentro de la red interna de Docker.
+exec /usr/local/bin/redis-server "$@" \
+  --tls-port "${ACB_REDIS_TLS_PORT:-6380}" \
+  --tls-cert-file /run/acb-tls/redis-gps.crt \
+  --tls-key-file /run/acb-tls/redis-gps.key \
+  --tls-ca-cert-file /run/acb-tls/ca.crt \
+  --tls-auth-clients no

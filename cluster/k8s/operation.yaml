@@ -1,0 +1,236 @@
+# Operation en el cluster: 2 copias (una por maquina) y 2 HAProxy (uno por maquina).
+#
+# Patrones:
+#   Cluster           -> Deployments con 2 copias repartidas entre los nodos.
+#   Service Discovery -> Service "operations-backends" (headless): el DNS de Kubernetes
+#                        le entrega a HAProxy la lista de copias listas.
+#   Load Balancer     -> HAProxy (configuracion del equipo) reparte por turnos y revisa salud.
+#
+# Requiere (los crea desplegar-k8s.sh):
+#   ConfigMap acb-hosts        -> nombres de las bases del nodo A (acb_postgres_db, ...)
+#   ConfigMap acb-operations-lb-> operations-lb.cfg
+#   Secret    acb-tls          -> ca.crt, operations.crt, operations.key
+#   Secret    acb-operation-db -> password de Postgres
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acb-operation
+  namespace: acb
+  labels:
+    app: acb-operation
+spec:
+  replicas: 2
+  # Una copia por maquina: al actualizar, primero se quita una copia vieja y luego
+  # se crea la nueva (con 2 maquinas no hay donde poner una tercera).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: acb-operation
+  template:
+    metadata:
+      labels:
+        app: acb-operation
+    spec:
+      affinity:
+        podAntiAffinity:
+          # Nunca dos copias en la misma maquina.
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: acb-operation
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: operation
+          image: arquisuaveacb/acb-admin-operation:p4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 8081
+          env:
+            - name: SERVER_PORT
+              value: "8081"
+            - name: SERVER_SSL_CERTIFICATE
+              value: file:/run/acb-tls/operations.crt
+            - name: SERVER_SSL_CERTIFICATE_PRIVATE_KEY
+              value: file:/run/acb-tls/operations.key
+            # Las bases siguen en docker-compose del nodo A. Los nombres se resuelven con
+            # el archivo /run/acb-hosts/hosts para que TLS verify-full siga validando el
+            # nombre del certificado (acb_postgres_db, acb_postgres_replica_1).
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://acb_postgres_db:5432/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+            - name: SPRING_DATASOURCE_READ_URL
+              value: jdbc:postgresql://acb_postgres_replica_1:5433/acb_operation_db?sslmode=verify-full&sslrootcert=/run/acb-tls/ca.crt
+            - name: SPRING_DATASOURCE_USERNAME
+              value: postgres
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: acb-operation-db
+                  key: password
+            - name: ACB_JWT_SECRET
+              value: acb-dev-secret-change-me-0123456789abcdef
+            - name: TZ
+              value: America/Bogota
+            - name: JAVA_TOOL_OPTIONS
+              value: -Duser.timezone=America/Bogota -Djdk.net.hosts.file=/run/acb-hosts/hosts -XX:MaxRAMPercentage=70
+          volumeMounts:
+            - name: tls
+              mountPath: /run/acb-tls
+              readOnly: true
+            - name: hosts
+              mountPath: /run/acb-hosts
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: 8081
+              scheme: HTTPS
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 8081
+              scheme: HTTPS
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: 8081
+            periodSeconds: 15
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 200m
+              memory: 512Mi
+            limits:
+              memory: 1Gi
+      volumes:
+        - name: tls
+          secret:
+            secretName: acb-tls
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+              - key: operations.crt
+                path: operations.crt
+              - key: operations.key
+                path: operations.key
+        - name: hosts
+          configMap:
+            name: acb-hosts
+---
+# Service Discovery: sin IP propia; el DNS devuelve la lista de copias listas.
+apiVersion: v1
+kind: Service
+metadata:
+  name: operations-backends
+  namespace: acb
+spec:
+  clusterIP: None
+  selector:
+    app: acb-operation
+  ports:
+    - name: https
+      port: 8081
+      targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: acb-operations-lb
+  namespace: acb
+  labels:
+    app: acb-operations-lb
+spec:
+  replicas: 2
+  # Una copia por maquina: al actualizar, primero se quita una copia vieja y luego
+  # se crea la nueva (con 2 maquinas no hay donde poner una tercera).
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: acb-operations-lb
+  template:
+    metadata:
+      labels:
+        app: acb-operations-lb
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: acb-operations-lb
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: haproxy
+          image: haproxy:3.2-alpine
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: https
+              containerPort: 8081
+          volumeMounts:
+            - name: config
+              mountPath: /usr/local/etc/haproxy/haproxy.cfg
+              subPath: haproxy.cfg
+              readOnly: true
+            - name: tls
+              mountPath: /run/acb-tls
+              readOnly: true
+          readinessProbe:
+            tcpSocket:
+              port: 8081
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 8081
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: config
+          configMap:
+            name: acb-operations-lb
+            items:
+              - key: operations-lb.cfg
+                path: haproxy.cfg
+        - name: tls
+          secret:
+            secretName: acb-tls
+            defaultMode: 0444
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+# Nombre fijo "acb-operations" que lleva a un HAProxy vivo (en A o en B).
+# Puerto 8081 en cada maquina, el mismo que ya publicaba docker-compose.
+apiVersion: v1
+kind: Service
+metadata:
+  name: acb-operations
+  namespace: acb
+spec:
+  # Cada copia del Gateway usa el HAProxy de su misma maquina; ese HAProxy reparte
+  # entre las copias de las dos maquinas y deja de usar las que no responden.
+  internalTrafficPolicy: Local
+  type: NodePort
+  selector:
+    app: acb-operations-lb
+  ports:
+    - name: https
+      port: 8081
+      targetPort: 8081
+      nodePort: 8081
