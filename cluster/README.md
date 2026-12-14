@@ -130,7 +130,7 @@ bash adminACB/cluster/desplegar-k8s.sh --nodo-a-ip IP_A
 
 **No correr `Start-ACB.sh` con B apagada:** el script que configura las réplicas de MySQL espera a la réplica tibia de B.
 
-Las imágenes salen de Docker Hub (`arquisuaveacb/acb-api-gateway:p4`, `arquisuaveacb/acb-admin-operation:p4`, `arquisuaveacb/acb-gps:p4`). Si cambia el código, hay que construirlas y subirlas de nuevo, y luego correr `desplegar-k8s.sh --reiniciar`.
+Las imágenes salen de Docker Hub (`arquisuaveacb/acb-api-gateway:p4`, `arquisuaveacb/acb-admin-operation:p4`, `arquisuaveacb/acb-gps:p4`). Si cambia el código, hay que construirlas y subirlas de nuevo, descargarlas en las dos máquinas (`sudo k3s crictl pull IMAGEN`) y luego correr `desplegar-k8s.sh --reiniciar`.
 
 ## Pruebas
 
